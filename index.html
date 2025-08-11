@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard de Trading BitcoinJP</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
+    
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@1.4.0"></script>
+    <script src="https://unpkg.com/jspdf@latest/dist/jspdf.umd.min.js"></script>
+    <script src="https://unpkg.com/jspdf-autotable@3.5.23/dist/jspdf.plugin.autotable.js"></script>
+    <style>
+        /* Estilos generales */
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: #f0f2f5; color: #1c1e21; margin: 0; padding: 10px; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        .container, #auth-container { background-color: #ffffff; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1), 0 8px 16px rgba(0,0,0,0.1); width: 100%; max-width: 750px; margin: auto; overflow: hidden; position: relative; }
+        .hidden { display: none !important; }
+        .button { background-color: #1877f2; color: white; padding: 12px 20px; border: none; border-radius: 6px; cursor: pointer; font-size: 16px; font-weight: bold; display: block; margin: 20px auto 0 auto; transition: background-color 0.3s ease; }
+        .button:hover:not(:disabled) { background-color: #166fe5; }
+        .button.success { background-color: #28a745; }
+        .button.secondary { background-color: #6c757d; }
+        .button.danger { background-color: #dc3545; }
+        .error-message { color: #fa383e; text-align: center; margin-top: 15px; font-weight: bold; }
+        
+        /* Estilos de Autenticación */
+        #auth-container { padding: 20px 30px; }
+        .auth-form h2 { text-align: center; color: #1a237e; }
+        .auth-form input { width: 100%; padding: 12px; margin-bottom: 15px; border-radius: 6px; border: 1px solid #dddfe2; box-sizing: border-box; }
+        .auth-form button { width: 100%; }
+        .auth-toggle { text-align: center; margin-top: 20px; color: #1877f2; cursor: pointer; }
+
+        /* Estilos del Dashboard */
+        .tab-nav { display: flex; flex-wrap: wrap; background-color: #e9ebee; border-bottom: 1px solid #dddfe2; }
+        .tab-button { flex-grow: 1; padding: 14px 5px; border: none; background-color: transparent; cursor: pointer; font-size: 12px; font-weight: 600; color: #606770; transition: background-color 0.2s; border-bottom: 3px solid transparent; }
+        .tab-button:hover { background-color: #f0f2f5; }
+        .tab-button.active { color: #1877f2; border-bottom-color: #1877f2; }
+        .tab-content { display: none; padding: 15px 20px; }
+        .tab-content.active { display: block; }
+        #logout-button { flex-grow: 0.5; }
+        
+        /* Demás estilos de la aplicación (gráficos, tablas, etc.) */
+        h2 { color: #1a237e; text-align: center; margin-top: 10px; margin-bottom: 20px; }
+        .history-table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        .history-table th, .history-table td { border: 1px solid #dddfe2; padding: 8px; text-align: left; }
+        .history-table th { background-color: #f5f6f7; font-weight: 600; }
+        .report-area { background-color: #e7f3ff; border: 1px solid #cce0ff; border-radius: 6px; padding: 15px; text-align: left; white-space: pre-wrap; min-height: 100px; margin-top: 20px; font-family: monospace; line-height: 1.5; overflow-x: auto; }
+        .loading-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(255, 255, 255, 0.9); z-index: 1000; display: flex; justify-content: center; align-items: center; flex-direction: column; }
+        .spinner { border: 4px solid #f3f3f3; border-top: 4px solid #1877f2; border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; margin-bottom: 15px; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+    <div id="auth-container">
+        <div id="login-view">
+            <div class="auth-form">
+                <h2>Iniciar Sesión</h2>
+                <input type="email" id="login-email" placeholder="Correo Electrónico">
+                <input type="password" id="login-password" placeholder="Contraseña">
+                <button id="login-button" class="button">Iniciar Sesión</button>
+                <p id="auth-error" class="error-message"></p>
+                <p class="auth-toggle" onclick="toggleAuthView(false)">¿No tienes cuenta? Regístrate</p>
+            </div>
+        </div>
+        <div id="register-view" class="hidden">
+            <div class="auth-form">
+                <h2>Registrarse</h2>
+                <input type="email" id="register-email" placeholder="Correo Electrónico">
+                <input type="password" id="register-password" placeholder="Contraseña (mín. 6 caracteres)">
+                <button id="register-button" class="button">Registrarse</button>
+                <p class="auth-toggle" onclick="toggleAuthView(true)">¿Ya tienes cuenta? Inicia Sesión</p>
+            </div>
+        </div>
+    </div>
+
+    <div id="app-container" class="container hidden">
+        <div id="loading-overlay" class="hidden"><div class="spinner"></div><span id="loading-text"></span></div>
+        <nav class="tab-nav">
+             <button id="tab-btn-historial" class="tab-button">Historial</button>
+             <button id="tab-btn-analisis" class="tab-button">Análisis IA</button>
+             <button id="tab-btn-portafolio" class="tab-button">Portafolio</button>
+             <button id="tab-btn-configuracion" class="tab-button">Config</button>
+             <button id="logout-button" class="button danger">Salir</button>
+        </nav>
+        <div id="historial" class="tab-content">
+            <h2>Historial de Precios</h2>
+            <button id="download-pdf-button" class="button secondary">Descargar PDF</button>
+            <table class="history-table"><thead><tr><th>Fecha y Hora</th><th>Precio (USD)</th></tr></thead><tbody id="history-table-body"></tbody></table>
+        </div>
+        <div id="analisis" class="tab-content">
+            <h2>Análisis con Inteligencia Artificial</h2>
+            <button id="ai-analysis-button" class="button success">Analizar Mercado Ahora</button>
+            <div id="ai-report-area" class="report-area">...</div>
+        </div>
+        <div id="portafolio" class="tab-content">
+            </div>
+        <div id="configuracion" class="tab-content">
+            <h2>Configuración</h2>
+            </div>
+    </div>
+
+<script>
+// ================================================================================= //
+// --- MÓDULO DE INICIALIZACIÓN Y AUTENTICACIÓN ---
+// ================================================================================= //
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBDMO2t7dOdenF6bIuATYpasNVUnCM8zZw",
+  authDomain: "bit-con.firebaseapp.com",
+  projectId: "bit-con",
+  storageBucket: "bit-con.appspot.com",
+  messagingSenderId: "682650628988",
+  appId: "1:682650628988:web:f5e7e4dd2da531e409eaf9"
+};
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+
+const authContainer = document.getElementById('auth-container');
+const appContainer = document.getElementById('app-container');
+const authError = document.getElementById('auth-error');
+
+const toggleAuthView = (showLogin) => {
+    document.getElementById('login-view').classList.toggle('hidden', !showLogin);
+    document.getElementById('register-view').classList.toggle('hidden', showLogin);
+    authError.textContent = '';
+};
+
+document.getElementById('register-button').addEventListener('click', () => {
+    const email = document.getElementById('register-email').value;
+    const password = document.getElementById('register-password').value;
+    auth.createUserWithEmailAndPassword(email, password)
+        .then(userCredential => {
+            userCredential.user.sendEmailVerification();
+            alert('¡Registro exitoso! Revisa tu correo para verificar la cuenta.');
+            toggleAuthView(true);
+        })
+        .catch(error => { authError.textContent = error.message; });
+});
+
+document.getElementById('login-button').addEventListener('click', () => {
+    const email = document.getElementById('login-email').value;
+    const password = document.getElementById('login-password').value;
+    auth.signInWithEmailAndPassword(email, password)
+        .catch(error => { authError.textContent = error.message; });
+});
+
+document.getElementById('logout-button').addEventListener('click', () => auth.signOut());
+
+auth.onAuthStateChanged(user => {
+    if (user && user.emailVerified) {
+        authContainer.classList.add('hidden');
+        appContainer.classList.remove('hidden');
+        initializeApp();
+    } else {
+        if (user && !user.emailVerified) {
+            authError.textContent = 'Por favor, verifica tu correo antes de iniciar sesión.';
+        }
+        appContainer.classList.add('hidden');
+        authContainer.classList.remove('hidden');
+        if (typeof cleanupApp === "function") cleanupApp();
+    }
+});
+
+// ================================================================================= //
+// --- MÓDULO PRINCIPAL DE LA APLICACIÓN (DASHBOARD) ---
+// ================================================================================= //
+
+function initializeApp() {
+    console.log("App Inicializada");
+    const UI = {
+        showLoading: (message) => {
+            document.getElementById('loading-text').textContent = message;
+            document.getElementById('loading-overlay').classList.remove('hidden');
+        },
+        hideLoading: () => document.getElementById('loading-overlay').classList.add('hidden'),
+        openTab: (tabId) => {
+            document.querySelectorAll('.tab-content, .tab-button').forEach(el => el.classList.remove('active'));
+            document.getElementById(tabId)?.classList.add('active');
+            document.getElementById(`tab-btn-${tabId}`)?.classList.add('active');
+        },
+        renderHistory: (history) => {
+            const tableBody = document.getElementById('history-table-body');
+            tableBody.innerHTML = history.slice().reverse().map(d => `<tr><td>${new Date(d.timestamp).toLocaleString('es-VE')}</td><td>${d.price.toLocaleString('es-VE',{style:'currency',currency:'USD'})}</td></tr>`).join('');
+        }
+    };
+
+    const API = {
+        CMC_API_KEY: '466fe1b7-e43e-4ce4-857a-82523d34c2ee', // RIESGO: Clave expuesta
+        GEMINI_API_KEY: 'AIzaSyCxeC0TnCQZIMandnlzRijaSdUkQPTgPJQ', // RIESGO: Clave expuesta
+
+        async fetchLatestData() {
+            // Nota: Esta es una llamada insegura porque expone la clave.
+            // Se necesita un proxy CORS como 'https://cors-anywhere.herokuapp.com/' para pruebas locales.
+            const PROXY_URL = 'https://cors-anywhere.herokuapp.com/';
+            const API_URL = 'https://pro-api.coinmarketcap.com/v1/cryptocurrency/quotes/latest?symbol=BTC';
+            try {
+                const response = await fetch(PROXY_URL + API_URL, {
+                    headers: { 'X-CMC_PRO_API_KEY': this.CMC_API_KEY }
+                });
+                if (!response.ok) throw new Error('Error en la respuesta de CoinMarketCap');
+                return await response.json();
+            } catch (error) {
+                console.error("Error fetching data:", error);
+                return null;
+            }
+        },
+        async generateGeminiContent(prompt) {
+             const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent?key=${this.GEMINI_API_KEY}`;
+             try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                });
+                if (!response.ok) throw new Error('Error en la respuesta de Gemini');
+                const data = await response.json();
+                return data.candidates[0].content.parts[0].text;
+             } catch(error) {
+                console.error("Error con Gemini:", error);
+                return "Error al generar análisis.";
+             }
+        }
+    };
+
+    const Data = {
+        HISTORY_KEY: 'btcHistory_jp_v10',
+        getHistory: () => JSON.parse(localStorage.getItem(Data.HISTORY_KEY) || '[]'),
+        saveHistory: (history) => localStorage.setItem(Data.HISTORY_KEY, JSON.stringify(history)),
+        addPointToHistory: (newPoint) => {
+            const history = Data.getHistory();
+            history.push(newPoint);
+            Data.saveHistory(history);
+            return history;
+        }
+    };
+
+    let autoUpdateTimeoutId;
+    const autoUpdateLoop = async () => {
+        console.log("Ejecutando auto-actualización...");
+        const data = await API.fetchLatestData();
+        if (data && data.data.BTC) {
+            const newPoint = {
+                price: data.data.BTC.quote.USD.price,
+                timestamp: new Date().toISOString()
+            };
+            const newHistory = Data.addPointToHistory(newPoint);
+            UI.renderHistory(newHistory);
+        }
+        autoUpdateTimeoutId = setTimeout(autoUpdateLoop, 300000); // 5 minutos
+    };
+
+    const initializeTimers = () => {
+        clearTimeout(autoUpdateTimeoutId);
+        autoUpdateLoop();
+    };
+    
+    // Listeners de la App
+    document.querySelectorAll('.tab-button').forEach(button => {
+        button.addEventListener('click', () => UI.openTab(button.id.replace('tab-btn-', '')));
+    });
+
+    // Carga inicial
+    const initialHistory = Data.getHistory();
+    UI.renderHistory(initialHistory);
+    UI.openTab('historial');
+    initializeTimers();
+}
+
+function cleanupApp() {
+    // Si hay timers o listeners que limpiar al cerrar sesión
+    // clearTimeout(autoUpdateTimeoutId);
+}
+
+</script>
+</body>
+</html>
